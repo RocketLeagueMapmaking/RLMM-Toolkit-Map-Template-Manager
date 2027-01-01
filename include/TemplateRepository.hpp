@@ -1,0 +1,51 @@
+#pragma once
+
+#include <QByteArray>
+#include <QJsonObject>
+#include <QList>
+#include <QMap>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QString>
+#include <QUrl>
+
+#include <functional>
+
+// The GitHub repository with all map templates. This keeps the list and the images on this computer the same as its
+// latest commit. The maps themselves are not downloaded, because they can be large.
+class TemplateRepository : public QObject {
+    Q_OBJECT
+public:
+    static const QUrl WEBSITE;
+
+    explicit TemplateRepository(QObject* parent = nullptr);
+
+    // Downloads the list, but only if there is a new commit. Does nothing while it is already running
+    void update();
+    bool isUpdating() const { return mIsUpdating; }
+
+signals:
+    // With what went wrong, or an empty string. The list only changes if everything worked
+    void updated(const QString& error);
+
+private:
+    struct Image {
+        QString name;    // Of its map
+        QUrl url;
+        QByteArray hash;
+    };
+
+    void get(const QUrl& url, const QByteArray& accept, const std::function<void(const QByteArray&)>& succeeded);
+    void readFileList(const QByteArray& json);
+    void readDetails(const QByteArray& json);
+    void downloadNextImage();
+    QString save() const;
+    void finishUpdate(const QString& error);
+
+    QNetworkAccessManager mNetwork;
+    bool mIsUpdating = false;
+    QString mCommit;                     // Empty if the repository is
+    QMap<QString, QJsonObject> mMaps;    // By name, as they are saved
+    QList<Image> mRemainingImages;
+    QMap<QString, QByteArray> mImages;   // By the name of their map
+};

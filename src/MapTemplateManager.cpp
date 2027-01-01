@@ -27,6 +27,7 @@ QWidget* MapTemplateManager::start() {
 
 void MapTemplateManager::tabOpened() {
     mWidget->refresh();
+    mWidget->updateRepositoryOnce();
 }
 
 void MapTemplateManager::stop() {

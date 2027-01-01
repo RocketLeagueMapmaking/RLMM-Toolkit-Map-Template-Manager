@@ -1,20 +1,34 @@
 #include "MapTemplateManagerWidget.hpp"
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QHeaderView>
+#include <QPixmap>
+#include <QStringList>
 #include <QVBoxLayout>
 
 #include "icons.hpp"
 #include "ToolkitPaths.hpp"
 #include "UdkFolder.hpp"
 
+namespace {
+
+enum Column { TitleColumn, DescriptionColumn };
+
+const int ICON_SIZE = 48;
+
+}
+
 MapTemplateManagerWidget::MapTemplateManagerWidget(QWidget* parent) :
     QWidget(parent)
 {
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(createUdkBox());
-    layout->addStretch();
+    layout->addWidget(createTemplatesBox(), 1);
+
+    connect(&mRepository, &TemplateRepository::updated, this, &MapTemplateManagerWidget::onRepositoryUpdated);
 
     refresh();
 }
@@ -24,6 +38,8 @@ void MapTemplateManagerWidget::refresh() {
     mUdkProblem = UdkFolder(mUdkEdit.text()).problem();
     mUdkStatus.setText(mUdkProblem);
     mUdkStatus.setVisible(!mUdkProblem.isEmpty());
+    updateMaps();
+    updateState();
 }
 
 // ---------- UDK ----------
@@ -73,4 +89,90 @@ void MapTemplateManagerWidget::updateUdkFolder() {
         mSharedUdk = folder;
         mUdkEdit.setText(QDir::toNativeSeparators(folder));
     }
+}
+
+// ---------- map templates ----------
+
+void MapTemplateManagerWidget::updateRepositoryOnce() {
+    if (!mWasRepositoryUpdated) {
+        updateRepository();
+    }
+}
+
+void MapTemplateManagerWidget::updateRepository() {
+    mWasRepositoryUpdated = true;
+    mRepository.update();
+    updateState();
+}
+
+void MapTemplateManagerWidget::onRepositoryUpdated(const QString& error) {
+    mRepositoryProblem = error;
+    refresh();
+}
+
+QGroupBox* MapTemplateManagerWidget::createTemplatesBox() {
+    mMapList.setHeaderLabels({ "Map", "Description" });
+    mMapList.setRootIsDecorated(false);
+    mMapList.setIconSize({ ICON_SIZE, ICON_SIZE });
+    mMapList.header()->setStretchLastSection(false);
+    mMapList.header()->setSectionResizeMode(TitleColumn, QHeaderView::ResizeToContents);
+    mMapList.header()->setSectionResizeMode(DescriptionColumn, QHeaderView::Stretch);
+
+    mRefreshButton.setText("Refresh");
+    mRefreshButton.setIcon(toolkitIcon("action/refresh"));
+    mRefreshButton.setToolTip("Check " + TemplateRepository::WEBSITE.toString() + " for new and updated maps");
+    connect(&mRefreshButton, &QPushButton::clicked, this, &MapTemplateManagerWidget::updateRepository);
+    mWebsiteButton.setText("Open Repository");
+    mWebsiteButton.setIcon(toolkitIcon("action/external-link"));
+    mWebsiteButton.setToolTip(TemplateRepository::WEBSITE.toString());
+    connect(&mWebsiteButton, &QPushButton::clicked, this, []() {
+        QDesktopServices::openUrl(TemplateRepository::WEBSITE);
+        });
+
+    auto* buttons = new QHBoxLayout();
+    buttons->addStretch();
+    buttons->addWidget(&mRefreshButton);
+    buttons->addWidget(&mWebsiteButton);
+
+    mMapStatus.setWordWrap(true);
+    auto* box = new QGroupBox("Map Templates");
+    auto* layout = new QVBoxLayout(box);
+    layout->addWidget(&mMapList, 1);
+    layout->addLayout(buttons);
+    layout->addWidget(&mMapStatus);
+    return box;
+}
+
+void MapTemplateManagerWidget::updateMaps() {
+    mMapList.clear();
+    mMaps = MapTemplates::load();
+    for (const MapTemplate& map : mMaps) {
+        auto* item = new QTreeWidgetItem({ map.title, map.description });
+        item->setToolTip(TitleColumn, map.name);
+        item->setToolTip(DescriptionColumn, map.description);
+        if (!map.image.isNull()) {
+            item->setIcon(TitleColumn, QPixmap::fromImage(map.image));
+        }
+        mMapList.addTopLevelItem(item);
+    }
+}
+
+// ---------- state ----------
+
+// Enables what can be used, and says what is missing.
+void MapTemplateManagerWidget::updateState() {
+    mRefreshButton.setEnabled(!mRepository.isUpdating());
+
+    QStringList status;
+    if (mRepository.isUpdating()) {
+        status.append("Checking for new maps...");
+    }
+    else if (!mRepositoryProblem.isEmpty()) {
+        status.append("Could not update the list of maps: " + mRepositoryProblem);
+    }
+    else if (mMaps.isEmpty() && mWasRepositoryUpdated) {
+        status.append("The repository does not have any maps yet");
+    }
+    mMapStatus.setText(status.join("\n"));
+    mMapStatus.setVisible(!status.isEmpty());
 }

@@ -8,9 +8,34 @@ A plugin for [RLMM Toolkit](https://github.com/RocketLeagueMapmaking/RLMM-Toolki
 1. Select the UDK installation folder, which contains `Binaries`, `Engine` and `UDKGame`. It is the **UDK File Path** on the
    toolkit's Home tab, so changing one also changes the other.
 
+### Adding maps
+
+The available maps are in the [UDK-Map-Templates](https://github.com/RocketLeagueMapmaking/UDK-Map-Templates) repository. The
+plugin checks it for changes when the tab is first opened, and when **Refresh** is clicked, so it does not need a new release.
+
+- Push a `.umap` file, in any folder. Its name can only have letters, digits, `_` and `-`.
+- Optional: a `.png` file with the same name in the same folder, such as `Template_Soccar.png`. It is the picture of the map.
+- Optional: the entry of the map in `templates.json`, in the main folder of the repository:
+
+  ```json
+  {
+      "Template_Soccar": {
+          "title": "Soccar",
+          "description": "A standard arena with goals, boost and spawns",
+          "recommended": true
+      }
+  }
+  ```
+
+  Without a title, the plugin takes it from the name of the file. Without `recommended`, the map is not recommended.
+
+Do not use Git LFS for the maps. GitHub accepts files of up to 100 MB without it.
+
 ## Code
 
 - `src/MapTemplateManagerWidget.cpp`: the tab.
+- `src/TemplateRepository.cpp`: downloads from GitHub.
+- `src/MapTemplates.cpp`: the maps in the repository, as of the last download.
 - `src/UdkFolder.cpp`: checks the UDK installation.
 - `include/ToolkitPaths.hpp`: the folders that all plugins share with the toolkit.
 - `include/PluginManifest.hpp`: the plugin's name, author and other metadata. The version is set by the build from the
