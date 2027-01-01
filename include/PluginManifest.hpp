@@ -8,7 +8,7 @@ namespace PluginManifest {
 constexpr char ID[] = "MapTemplateManager";
 
 // The plugin's tab
-constexpr char TITLE[] = "Map Template Manager";
+constexpr char TITLE[] = "Map Templates";
 
 constexpr char AUTHOR[] = "RocketLeagueMapmaking";
 
