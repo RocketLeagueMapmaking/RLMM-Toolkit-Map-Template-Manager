@@ -7,14 +7,48 @@ A plugin for [RLMM Toolkit](https://github.com/RocketLeagueMapmaking/RLMM-Toolki
 
 1. Select the UDK installation folder, which contains `Binaries`, `Engine` and `UDKGame`. It is the **UDK File Path** on the
    toolkit's Home tab, so changing one also changes the other.
+2. Close UDK, and select which map templates it should have:
+
+   | Option | New Level window |
+   |---|---|
+   | **None** | Only the blank map, which UDK always has |
+   | **UDK Default** | The Afternoon, Midday, Morning and Night Lighting maps that come with UDK |
+   | **Recommended** | The recommended maps of the repository |
+   | **Custom** | The maps that you check in the list. They can be from the repository, from UDK, or your own |
+
+3. Click **Install**. The New Level window then shows exactly the checked maps. Only maps that are not on your computer yet are
+   downloaded.
+
+| Status | Meaning |
+|---|---|
+| Not installed | The New Level window does not show the map |
+| Installed | The New Level window shows the map, and it is the current version |
+| Different version | The repository has another version, or the map was edited in UDK. **Install** replaces it |
+
+Maps that you have added to `Engine\Content\Maps\Templates` yourself are also in the list, as **Your UDK folder**.
+
+### Changes to UDK
+
+- Maps of the repository are copied to `Engine\Content\Maps\Templates`. They are deleted when they are not selected anymore,
+  unless you have edited them.
+- UDK's own maps and yours always stay in this folder, also if the New Level window does not show them. UDK opens
+  `Template_MidDay.umap` when it starts.
+- `Engine\Content\MapTemplateIndex.upk`, which has the names and images of the maps, and
+  `Engine\Localization\INT\EditorMapTemplates.int`, which has their titles, are created again.
+- Before the plugin replaces files that are not its own, it copies them to a new folder in
+  `Development\MapTemplateManager\Backup`. **UDK Default** restores the original files from there, or from the backup of the UDK
+  Installer. If there is no backup, because UDK_RL_Setup has replaced them, for example, it creates a list of UDK's maps without
+  images.
 
 ### Adding maps
 
 The available maps are in the [UDK-Map-Templates](https://github.com/RocketLeagueMapmaking/UDK-Map-Templates) repository. The
 plugin checks it for changes when the tab is first opened, and when **Refresh** is clicked, so it does not need a new release.
 
-- Push a `.umap` file, in any folder. Its name can only have letters, digits, `_` and `-`.
-- Optional: a `.png` file with the same name in the same folder, such as `Template_Soccar.png`. It is the picture of the map.
+- Push a `.umap` file, in any folder. Its name can only have letters, digits, `_` and `-`, and
+  must not be the name of one of UDK's own maps.
+- Optional: a `.png` file with the same name in the same folder, such as `Template_Soccar.png`. It is the picture of the map in
+  the plugin and in UDK, which is cut to a square of 256 x 256 pixels.
 - Optional: the entry of the map in `templates.json`, in the main folder of the repository:
 
   ```json
@@ -38,7 +72,7 @@ Do not use Git LFS for the maps. GitHub accepts files of up to 100 MB without it
 - `src/MapTemplates.cpp`: the maps in the repository, as of the last download.
 - `src/TemplateIndex.cpp`: reads and writes UDK's list of map templates, `MapTemplateIndex.upk` and `EditorMapTemplates.int`.
 - `src/Dxt1.cpp`: compresses the images in it.
-- `src/UdkFolder.cpp`: checks the UDK installation.
+- `src/UdkFolder.cpp`: checks the UDK installation, and installs the map templates.
 - `include/ToolkitPaths.hpp`: the folders that all plugins share with the toolkit.
 - `include/PluginManifest.hpp`: the plugin's name, author and other metadata. The version is set by the build from the
   release tag.

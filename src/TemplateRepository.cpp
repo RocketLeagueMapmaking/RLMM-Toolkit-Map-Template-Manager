@@ -12,8 +12,11 @@
 #include <QSaveFile>
 #include <QSet>
 
+#include <algorithm>
+
 #include "MapTemplates.hpp"
 #include "PluginManifest.hpp"
+#include "UdkFolder.hpp"
 
 const QUrl TemplateRepository::WEBSITE("https://github.com/RocketLeagueMapmaking/UDK-Map-Templates");
 
@@ -27,6 +30,7 @@ const QString FILES = "https://raw.githubusercontent.com/RocketLeagueMapmaking/U
 const char* const DETAILS_FILE = "templates.json";    // In the repository, with the titles of the maps and so on
 const int TIMEOUT_MS = 30000;
 const int EMPTY_REPOSITORY = 409;    // GitHub's answer if there is no commit
+const QByteArray PACKAGE_TAG = QByteArray::fromHex("c1832a9e");    // What all maps start with
 
 QByteArray readFile(const QString& path) {
     QFile file(path);
@@ -37,6 +41,14 @@ bool writeFile(const QString& path, const QByteArray& content) {
     QDir().mkpath(QFileInfo(path).path());
     QSaveFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(content) == content.size() && file.commit();
+}
+
+QNetworkRequest request(const QUrl& url, const QByteArray& accept) {
+    QNetworkRequest request(url);
+    request.setRawHeader("User-Agent", "RLMM-Toolkit");
+    request.setRawHeader("Accept", accept);
+    request.setTransferTimeout(TIMEOUT_MS);
+    return request;
 }
 
 // Deletes files of maps that are not in the repository anymore.
@@ -111,6 +123,10 @@ void TemplateRepository::readFileList(const QByteArray& json) {
         }
         if (!MapTemplates::isValidName(name)) {
             qCWarning(pluginLog).noquote() << "Skipped a map, because its name can only have letters, digits, _ and -:" << file.key();
+            continue;
+        }
+        if (UdkFolder::isDefault(name)) {
+            qCWarning(pluginLog).noquote() << "Skipped a map, because UDK has its own map with this name:" << file.key();
             continue;
         }
         if (names.contains(name.toLower())) {
@@ -211,15 +227,76 @@ void TemplateRepository::finishUpdate(const QString& error) {
     emit updated(error);
 }
 
+// ---------- maps ----------
+
+void TemplateRepository::download(const QList<MapTemplate>& maps) {
+    mRemainingMaps.clear();
+    mTotalSize = 0;
+    mFinishedSize = 0;
+    for (const MapTemplate& map : maps) {
+        if (MapTemplates::gitHash(readFile(MapTemplates::mapPath(map.name))) != map.hash) {
+            mRemainingMaps.append(map);
+            mTotalSize += map.size;
+        }
+    }
+    downloadNextMap();
+}
+
+void TemplateRepository::cancelDownload() {
+    if (mMapReply) {
+        mMapReply->abort();    // Emits finished()
+    }
+}
+
+void TemplateRepository::downloadNextMap() {
+    if (mRemainingMaps.isEmpty()) {
+        emit downloaded({});
+        return;
+    }
+    const MapTemplate map = mRemainingMaps.takeFirst();
+    mMapReply = mNetwork.get(request(map.url, "*/*"));
+    connect(mMapReply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64) {
+        emit downloadProgressed(int(100 * (mFinishedSize + received) / std::max<qint64>(mTotalSize, 1)));
+        });
+    connect(mMapReply, &QNetworkReply::finished, this, [this, map]() { onMapDownloaded(map); });
+}
+
+void TemplateRepository::onMapDownloaded(const MapTemplate& map) {
+    QNetworkReply* reply = mMapReply;
+    mMapReply = nullptr;
+    reply->deleteLater();
+
+    const QByteArray content = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+    const QString path = MapTemplates::mapPath(map.name);
+    QString error;
+    if (reply->error() == QNetworkReply::OperationCanceledError) {
+        error = "Canceled";
+    }
+    else if (reply->error() != QNetworkReply::NoError) {
+        error = QString("Could not download %1: %2").arg(map.name, reply->errorString());
+    }
+    else if (MapTemplates::gitHash(content) != map.hash) {
+        error = "The download is not complete: " + map.name;
+    }
+    else if (!content.startsWith(PACKAGE_TAG)) {
+        error = QString("The file in the repository is not a map: %1. Git LFS is not supported").arg(map.name);
+    }
+    else if (!writeFile(path, content)) {
+        error = "Could not write " + QDir::toNativeSeparators(path);
+    }
+    if (!error.isEmpty()) {
+        emit downloaded(error);
+        return;
+    }
+    qCInfo(pluginLog).noquote() << "Downloaded" << map.name;
+    mFinishedSize += map.size;
+    downloadNextMap();
+}
+
 // ---------- requests ----------
 
 void TemplateRepository::get(const QUrl& url, const QByteArray& accept, const std::function<void(const QByteArray&)>& succeeded) {
-    QNetworkRequest request(url);
-    request.setRawHeader("User-Agent", "RLMM-Toolkit");
-    request.setRawHeader("Accept", accept);
-    request.setTransferTimeout(TIMEOUT_MS);
-
-    QNetworkReply* reply = mNetwork.get(request);
+    QNetworkReply* reply = mNetwork.get(request(url, accept));
     connect(reply, &QNetworkReply::finished, this, [this, reply, succeeded]() {
         reply->deleteLater();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();

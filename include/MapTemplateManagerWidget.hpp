@@ -1,10 +1,13 @@
 #pragma once
 
+#include <QComboBox>
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
+#include <QProgressBar>
 #include <QPushButton>
+#include <QStringList>
 #include <QTreeWidget>
 #include <QWidget>
 
@@ -24,6 +27,14 @@ public:
     void updateRepositoryOnce();
 
 private:
+    // Which maps to install. The numbers are saved in the settings
+    enum class Selection {
+        None,           // UDK always has the blank map
+        UdkDefault,     // Those that come with UDK
+        Recommended,    // Those that are recommended in the repository
+        Custom          // Those that the user has checked
+    };
+
     QGroupBox* createUdkBox();
     QGroupBox* createTemplatesBox();
 
@@ -32,7 +43,17 @@ private:
 
     void updateRepository();
     void onRepositoryUpdated(const QString& error);
+
+    Selection selection() const;
+    void onSelectionChanged();
+    bool isSelected(const MapTemplate& map) const;
+    QList<MapTemplate> selectedMaps() const;
     void updateMaps();
+    void updateChecks();
+    void onItemChanged(QTreeWidgetItem* item);
+
+    void onInstallClicked();
+    void onDownloaded(const QString& error);
 
     void updateState();
 
@@ -44,11 +65,22 @@ private:
     QString mUdkProblem;
 
     // Map templates
-    QList<MapTemplate> mMaps;    // In the order of the list
+    QComboBox mSelectionBox;
+    QLabel mSelectionLabel;
+    QStringList mCustom;            // Names of the checked maps, also of those that are not in the list at the moment
+    QList<MapTemplate> mMaps;       // In the order of the list
     QTreeWidget mMapList;
+    QPushButton mInstallButton;
+    QProgressBar mProgress;         // Only visible while maps are downloaded, like the button behind it
+    QPushButton mCancelButton;
     QPushButton mRefreshButton;
+    QPushButton mFolderButton;
     QPushButton mWebsiteButton;
     QLabel mMapStatus;
+    QString mInstallResult;
+    QList<MapTemplate> mInstalling;
+    bool mIsInstalling = false;
+
     TemplateRepository mRepository;
     bool mWasRepositoryUpdated = false;
     QString mRepositoryProblem;
