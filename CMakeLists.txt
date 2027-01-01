@@ -12,19 +12,23 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Widgets)
 
 add_library(MapTemplateManager MODULE
+    include/Dxt1.hpp
     include/icons.hpp
     include/MapTemplateManager.hpp
     include/MapTemplateManagerWidget.hpp
     include/MapTemplates.hpp
     include/PluginManifest.hpp
     include/RLMMInterface.hpp
+    include/TemplateIndex.hpp
     include/TemplateRepository.hpp
     include/ToolkitPaths.hpp
     include/UdkFolder.hpp
+    src/Dxt1.cpp
     src/icons.cpp
     src/MapTemplateManager.cpp
     src/MapTemplateManagerWidget.cpp
     src/MapTemplates.cpp
+    src/TemplateIndex.cpp
     src/TemplateRepository.cpp
     src/UdkFolder.cpp
 )

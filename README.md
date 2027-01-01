@@ -36,6 +36,8 @@ Do not use Git LFS for the maps. GitHub accepts files of up to 100 MB without it
 - `src/MapTemplateManagerWidget.cpp`: the tab.
 - `src/TemplateRepository.cpp`: downloads from GitHub.
 - `src/MapTemplates.cpp`: the maps in the repository, as of the last download.
+- `src/TemplateIndex.cpp`: reads and writes UDK's list of map templates, `MapTemplateIndex.upk` and `EditorMapTemplates.int`.
+- `src/Dxt1.cpp`: compresses the images in it.
 - `src/UdkFolder.cpp`: checks the UDK installation.
 - `include/ToolkitPaths.hpp`: the folders that all plugins share with the toolkit.
 - `include/PluginManifest.hpp`: the plugin's name, author and other metadata. The version is set by the build from the
