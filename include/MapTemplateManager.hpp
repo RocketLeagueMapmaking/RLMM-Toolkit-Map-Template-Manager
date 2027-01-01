@@ -7,17 +7,17 @@
 
 #include "RLMMInterface.hpp"
 
-class ExamplePluginWidget;
+class MapTemplateManagerWidget;
 
 // What RLMM Toolkit loads. RLMMInterface.hpp explains when it calls what.
-class ExamplePlugin : public QObject, public RLMMInterface {
+class MapTemplateManager : public QObject, public RLMMInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID RLMMInterface_iid)
     Q_INTERFACES(RLMMInterface)
 
 public:
-    ExamplePlugin();
-    ~ExamplePlugin();
+    MapTemplateManager();
+    ~MapTemplateManager();
 
     QVariantMap manifest() const override;
     QWidget* start() override;
@@ -25,5 +25,5 @@ public:
     void stop() override;
 
 private:
-    std::unique_ptr<ExamplePluginWidget> mWidget;    // Only exists between start() and stop()
+    std::unique_ptr<MapTemplateManagerWidget> mWidget;    // Only exists between start() and stop()
 };

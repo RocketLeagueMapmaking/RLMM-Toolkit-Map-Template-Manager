@@ -1,13 +1,13 @@
-#include "ExamplePlugin.hpp"
+#include "MapTemplateManager.hpp"
 
-#include "ExamplePluginWidget.hpp"
+#include "MapTemplateManagerWidget.hpp"
 #include "PluginManifest.hpp"
 
-ExamplePlugin::ExamplePlugin() = default;
-ExamplePlugin::~ExamplePlugin() = default;
+MapTemplateManager::MapTemplateManager() = default;
+MapTemplateManager::~MapTemplateManager() = default;
 
 // Edit PluginManifest.hpp instead of this
-QVariantMap ExamplePlugin::manifest() const {
+QVariantMap MapTemplateManager::manifest() const {
     return {
         { "id", PluginManifest::ID },
         { "title", PluginManifest::TITLE },
@@ -20,15 +20,15 @@ QVariantMap ExamplePlugin::manifest() const {
     };
 }
 
-QWidget* ExamplePlugin::start() {
-    mWidget = std::make_unique<ExamplePluginWidget>();
+QWidget* MapTemplateManager::start() {
+    mWidget = std::make_unique<MapTemplateManagerWidget>();
     return mWidget.get();
 }
 
-void ExamplePlugin::tabOpened() {
-    mWidget->updateRocketLeaguePath();
+void MapTemplateManager::tabOpened() {
+    mWidget->refresh();
 }
 
-void ExamplePlugin::stop() {
+void MapTemplateManager::stop() {
     mWidget.reset();
 }
