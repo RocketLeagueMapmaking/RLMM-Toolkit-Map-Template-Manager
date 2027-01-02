@@ -44,7 +44,7 @@ Each **Install** generates these files again:
   `Template_MidDay.umap` when it starts. Your own maps stay there as well.
 - `Engine\Content\MapTemplates.upk` is not changed. It comes with UDK, and has the sky and the floor of UDK's own maps.
 - Before the plugin replaces files that are not its own, it copies them to a new folder in
-  `Development\MapTemplateManager\Backup`.
+  `Development\MapTemplateManager\Backup`. The toolkit's log says which one.
 
 ### Adding maps
 

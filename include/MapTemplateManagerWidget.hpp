@@ -77,7 +77,7 @@ private:
     QPushButton mFolderButton;
     QPushButton mWebsiteButton;
     QLabel mMapStatus;
-    QString mInstallResult;
+    QString mInstallProblem;
     QList<MapTemplate> mInstalling;
     bool mIsInstalling = false;
 

@@ -117,7 +117,7 @@ void MapTemplateManagerWidget::setUdkFolder(const QString& folder) {
         ToolkitPaths::write(ToolkitPaths::UDK, folder);
         mSharedUdk = ToolkitPaths::read(ToolkitPaths::UDK);
     }
-    mInstallResult.clear();
+    mInstallProblem.clear();
     refresh();
 }
 
@@ -127,7 +127,7 @@ void MapTemplateManagerWidget::updateUdkFolder() {
     if (folder != mSharedUdk) {
         mSharedUdk = folder;
         mUdkEdit.setText(QDir::toNativeSeparators(folder));
-        mInstallResult.clear();
+        mInstallProblem.clear();
     }
 }
 
@@ -227,7 +227,7 @@ void MapTemplateManagerWidget::onSelectionChanged() {
     if (selection() == Selection::Custom && !settings().contains(CUSTOM) && mUdkProblem.isEmpty()) {
         mCustom = UdkFolder(mUdkEdit.text()).shownMaps();
     }
-    mInstallResult.clear();
+    mInstallProblem.clear();
     updateChecks();
     updateState();
 }
@@ -334,17 +334,17 @@ void MapTemplateManagerWidget::onDownloaded(const QString& downloadError) {
         error = udk.install(mInstalling);
         backup = udk.backupPath();
     }
-    mInstallResult = !error.isEmpty() ? error
-        : mInstalling.isEmpty() ? "UDK's New Level window only shows the blank map now" : "Installed: " + titlesOf(mInstalling);
-    if (!backup.isEmpty()) {
-        mInstallResult += "\nBackup: " + QDir::toNativeSeparators(backup);
-    }
+    // The list shows what was installed, so only the log has the details
     if (error.isEmpty()) {
-        qCInfo(pluginLog).noquote() << mInstallResult;
+        qCInfo(pluginLog).noquote() << "Installed:" << (mInstalling.isEmpty() ? "None" : titlesOf(mInstalling));
     }
     else {
-        qCWarning(pluginLog).noquote() << mInstallResult;
+        qCWarning(pluginLog).noquote() << error;
     }
+    if (!backup.isEmpty()) {
+        qCInfo(pluginLog).noquote() << "Backup:" << QDir::toNativeSeparators(backup);
+    }
+    mInstallProblem = error;
     mIsInstalling = false;
     mInstalling.clear();
     refresh();
@@ -390,7 +390,7 @@ void MapTemplateManagerWidget::updateState() {
         status.append("Downloading maps...");
     }
     else {
-        for (const QString& line : { mInstallResult, problem }) {
+        for (const QString& line : { mInstallProblem, problem }) {
             if (!line.isEmpty()) {
                 status.append(line);
             }
