@@ -21,6 +21,7 @@ add_library(MapTemplateManager MODULE
     include/RLMMInterface.hpp
     include/TemplateIndex.hpp
     include/TemplateRepository.hpp
+    include/TemplateTasks.hpp
     include/ToolkitPaths.hpp
     include/UdkFolder.hpp
     src/Dxt1.cpp
@@ -30,6 +31,7 @@ add_library(MapTemplateManager MODULE
     src/MapTemplates.cpp
     src/TemplateIndex.cpp
     src/TemplateRepository.cpp
+    src/TemplateTasks.cpp
     src/UdkFolder.cpp
 )
 target_include_directories(MapTemplateManager PRIVATE include)

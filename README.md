@@ -86,6 +86,7 @@ Do not use Git LFS for the maps. GitHub accepts files of up to 100 MB without it
 ## Code
 
 - `src/MapTemplateManagerWidget.cpp`: the tab.
+- `src/TemplateTasks.cpp`: installs the map templates, for the tab and for other plugins.
 - `src/TemplateRepository.cpp`: reads `templates.json`, and downloads from GitHub.
 - `src/MapTemplates.cpp`: the maps in the repository, as of the last download.
 - `src/TemplateIndex.cpp`: reads and writes UDK's list of map templates, `MapTemplateIndex.upk` and `EditorMapTemplates.int`.
@@ -97,6 +98,30 @@ Do not use Git LFS for the maps. GitHub accepts files of up to 100 MB without it
 - `src/MapTemplateManager.cpp`: the plugin interface loaded by the toolkit.
 
 `RLMMInterface.hpp` must not be modified. It must match the version in RLMM Toolkit.
+
+## Use from other plugins
+
+Other plugins can install map templates, without including or linking anything. They find this plugin by its ID
+`MapTemplateManager` with the toolkit's `findPlugin`, and its methods and signals by name:
+
+```cpp
+connect(mapTemplates, SIGNAL(taskProgress(int, QString)), this, SLOT(onProgress(int, QString)));
+connect(mapTemplates, SIGNAL(taskFinished(bool, QString)), this, SLOT(onFinished(bool, QString)));
+
+QString error;
+const bool isSupported = QMetaObject::invokeMethod(mapTemplates, "installTemplates", Q_RETURN_ARG(QString, error),
+    Q_ARG(QString, udk), Q_ARG(QString, "Recommended"));
+```
+
+| Method | Purpose |
+|---|---|
+| `QStringList templateSetNames()` | What can be installed: **UDK Default** and **Recommended** |
+| `QString installTemplates(udk, templateSet)` | Checks the repository for changes, downloads the maps that are missing, and installs them with backups, but without a prompt. Without an internet connection, this uses what is already downloaded. UDK must be closed |
+| `void cancelTask()` | Cancels the download |
+
+The returned text is empty if the task has started. Otherwise, it contains the reason and can be displayed. `taskFinished`
+always follows a start, and its text says which maps were installed, or what went wrong. Only one task can run at a time,
+including those of the tab, which shows the progress of both.
 
 ## Build
 

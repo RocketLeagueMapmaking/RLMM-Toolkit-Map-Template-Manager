@@ -5,7 +5,6 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QLoggingCategory>
 #include <QPixmap>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -21,9 +20,6 @@
 #include "UdkFolder.hpp"
 
 namespace {
-
-// What is logged with this is in the toolkit's log (File > View Log)
-Q_LOGGING_CATEGORY(pluginLog, PluginManifest::ID)
 
 enum Column { TitleColumn, DescriptionColumn, AuthorColumn, VersionColumn, StateColumn };
 
@@ -43,32 +39,32 @@ QString descriptionOf(const MapTemplate& map) {
     return map.isInRepository() ? map.description : UdkFolder::isDefault(map.name) ? "Comes with UDK" : "In your UDK folder";
 }
 
-QString titlesOf(const QList<MapTemplate>& maps) {
-    QStringList titles;
-    for (const MapTemplate& map : maps) {
-        titles.append(map.title);
-    }
-    return titles.join(", ");
 }
 
-}
-
-MapTemplateManagerWidget::MapTemplateManagerWidget(QWidget* parent) :
-    QWidget(parent)
+MapTemplateManagerWidget::MapTemplateManagerWidget(TemplateTasks& tasks, QWidget* parent) :
+    QWidget(parent),
+    mTasks(tasks)
 {
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(createUdkBox());
     layout->addWidget(createTemplatesBox(), 1);
 
-    connect(&mRepository, &TemplateRepository::updated, this, &MapTemplateManagerWidget::onRepositoryUpdated);
-    connect(&mRepository, &TemplateRepository::downloadProgressed, &mProgress, &QProgressBar::setValue);
-    connect(&mRepository, &TemplateRepository::downloaded, this, &MapTemplateManagerWidget::onDownloaded);
+    connect(&mTasks, &TemplateTasks::listUpdated, this, &MapTemplateManagerWidget::onListUpdated);
+    connect(&mTasks, &TemplateTasks::started, this, &MapTemplateManagerWidget::updateState);
+    connect(&mTasks, &TemplateTasks::progressed, this, [this](int percent, const QString& activity) {
+        mProgress.setValue(percent);
+        if (activity != mActivity) {
+            mActivity = activity;
+            updateState();
+        }
+        });
+    connect(&mTasks, &TemplateTasks::finished, this, &MapTemplateManagerWidget::onInstallFinished);
 
     refresh();
 }
 
 void MapTemplateManagerWidget::refresh() {
-    if (mIsInstalling) {
+    if (mTasks.isInstalling()) {
         return;
     }
 
@@ -141,11 +137,13 @@ void MapTemplateManagerWidget::updateRepositoryOnce() {
 
 void MapTemplateManagerWidget::updateRepository() {
     mWasRepositoryUpdated = true;
-    mRepository.update();
+    mTasks.updateList();
     updateState();
 }
 
-void MapTemplateManagerWidget::onRepositoryUpdated(const QString& error) {
+// Another plugin can also have started it.
+void MapTemplateManagerWidget::onListUpdated(const QString& error) {
+    mWasRepositoryUpdated = mWasRepositoryUpdated || error.isEmpty();
     mRepositoryProblem = error;
     refresh();
 }
@@ -153,11 +151,10 @@ void MapTemplateManagerWidget::onRepositoryUpdated(const QString& error) {
 // ---------- map templates ----------
 
 QGroupBox* MapTemplateManagerWidget::createTemplatesBox() {
-    mSelectionBox.addItem("None", int(Selection::None));
-    mSelectionBox.addItem("UDK Default", int(Selection::UdkDefault));
-    mSelectionBox.addItem("Recommended", int(Selection::Recommended));
-    mSelectionBox.addItem("Custom", int(Selection::Custom));
-    const int saved = mSelectionBox.findData(settings().value(SELECTION, int(Selection::Recommended)).toInt());
+    for (const TemplateSet set : { TemplateSet::None, TemplateSet::UdkDefault, TemplateSet::Recommended, TemplateSet::Custom }) {
+        mSelectionBox.addItem(templateSetName(set), int(set));
+    }
+    const int saved = mSelectionBox.findData(settings().value(SELECTION, int(TemplateSet::Recommended)).toInt());
     mSelectionBox.setCurrentIndex(std::max(saved, 0));
     mCustom = settings().value(CUSTOM).toStringList();
     connect(&mSelectionBox, &QComboBox::currentIndexChanged, this, &MapTemplateManagerWidget::onSelectionChanged);
@@ -178,9 +175,9 @@ QGroupBox* MapTemplateManagerWidget::createTemplatesBox() {
     mInstallButton.setIcon(toolkitIcon("action/download"));
     mInstallButton.setToolTip("Install or update the checked maps, and show exactly these in UDK's New Level window. UDK must be closed");
     mInstallButton.setDefault(true);
-    connect(&mInstallButton, &QPushButton::clicked, this, &MapTemplateManagerWidget::onInstallClicked);
+    connect(&mInstallButton, &QPushButton::clicked, this, [this]() { mTasks.install(mUdkEdit.text(), selectedMaps()); });
     mCancelButton.setText("Cancel");
-    connect(&mCancelButton, &QPushButton::clicked, &mRepository, &TemplateRepository::cancelDownload);
+    connect(&mCancelButton, &QPushButton::clicked, &mTasks, &TemplateTasks::cancel);
     mRefreshButton.setText("Refresh");
     mRefreshButton.setIcon(toolkitIcon("action/refresh"));
     mRefreshButton.setToolTip("Check the repository for new and updated maps");
@@ -217,14 +214,14 @@ QGroupBox* MapTemplateManagerWidget::createTemplatesBox() {
     return box;
 }
 
-MapTemplateManagerWidget::Selection MapTemplateManagerWidget::selection() const {
-    return Selection(mSelectionBox.currentData().toInt());
+TemplateSet MapTemplateManagerWidget::selection() const {
+    return TemplateSet(mSelectionBox.currentData().toInt());
 }
 
 void MapTemplateManagerWidget::onSelectionChanged() {
     settings().setValue(SELECTION, int(selection()));
     // Start with what UDK has
-    if (selection() == Selection::Custom && !settings().contains(CUSTOM) && mUdkProblem.isEmpty()) {
+    if (selection() == TemplateSet::Custom && !settings().contains(CUSTOM) && mUdkProblem.isEmpty()) {
         mCustom = UdkFolder(mUdkEdit.text()).shownMaps();
     }
     mInstallProblem.clear();
@@ -233,17 +230,7 @@ void MapTemplateManagerWidget::onSelectionChanged() {
 }
 
 bool MapTemplateManagerWidget::isSelected(const MapTemplate& map) const {
-    switch (selection()) {
-    case Selection::None:
-        break;
-    case Selection::UdkDefault:
-        return UdkFolder::isDefault(map.name);
-    case Selection::Recommended:
-        return map.isRecommended;
-    case Selection::Custom:
-        return mCustom.contains(map.name, Qt::CaseInsensitive);
-    }
-    return false;
+    return selection() == TemplateSet::Custom ? mCustom.contains(map.name, Qt::CaseInsensitive) : TemplateTasks::isInSet(map, selection());
 }
 
 QList<MapTemplate> MapTemplateManagerWidget::selectedMaps() const {
@@ -252,21 +239,10 @@ QList<MapTemplate> MapTemplateManagerWidget::selectedMaps() const {
     return maps;
 }
 
-// Lists the maps of the repository, and then the others that UDK has.
 void MapTemplateManagerWidget::updateMaps() {
     const UdkFolder udk(mUdkEdit.text());
     const bool isUdkValid = mUdkProblem.isEmpty();
-    mMaps = MapTemplates::load();
-    if (isUdkValid) {
-        for (const MapTemplate& map : udk.maps()) {
-            const bool isListed = std::any_of(mMaps.begin(), mMaps.end(), [&map](const MapTemplate& other) {
-                return other.name.compare(map.name, Qt::CaseInsensitive) == 0;
-                });
-            if (!isListed) {
-                mMaps.append(map);
-            }
-        }
-    }
+    mMaps = TemplateTasks::availableMaps(mUdkEdit.text());
 
     const QStringList shown = isUdkValid ? udk.shownMaps() : QStringList();
     const QSignalBlocker blocker(mMapList);
@@ -299,7 +275,7 @@ void MapTemplateManagerWidget::updateChecks() {
     for (int i = 0; i < mMapList.topLevelItemCount(); ++i) {
         QTreeWidgetItem* item = mMapList.topLevelItem(i);
         item->setCheckState(TitleColumn, isSelected(mMaps[i]) ? Qt::Checked : Qt::Unchecked);
-        item->setFlags(item->flags().setFlag(Qt::ItemIsUserCheckable, selection() == Selection::Custom));
+        item->setFlags(item->flags().setFlag(Qt::ItemIsUserCheckable, selection() == TemplateSet::Custom));
     }
 }
 
@@ -313,40 +289,9 @@ void MapTemplateManagerWidget::onItemChanged(QTreeWidgetItem* item) {
     updateState();
 }
 
-// ---------- installing ----------
-
-void MapTemplateManagerWidget::onInstallClicked() {
-    mIsInstalling = true;
-    mInstalling = selectedMaps();
-    mProgress.setValue(0);
-    updateState();
-
-    QList<MapTemplate> needed = mInstalling;
-    needed.removeIf([](const MapTemplate& map) { return !map.isInRepository(); });
-    mRepository.download(needed);
-}
-
-void MapTemplateManagerWidget::onDownloaded(const QString& downloadError) {
-    QString error = downloadError;
-    QString backup;
-    if (error.isEmpty()) {
-        UdkFolder udk(mUdkEdit.text());
-        error = udk.install(mInstalling);
-        backup = udk.backupPath();
-    }
-    // The list shows what was installed, so only the log has the details
-    if (error.isEmpty()) {
-        qCInfo(pluginLog).noquote() << "Installed:" << (mInstalling.isEmpty() ? "None" : titlesOf(mInstalling));
-    }
-    else {
-        qCWarning(pluginLog).noquote() << error;
-    }
-    if (!backup.isEmpty()) {
-        qCInfo(pluginLog).noquote() << "Backup:" << QDir::toNativeSeparators(backup);
-    }
-    mInstallProblem = error;
-    mIsInstalling = false;
-    mInstalling.clear();
+// The list shows what was installed, so only the log has the details
+void MapTemplateManagerWidget::onInstallFinished(bool succeeded, const QString& result) {
+    mInstallProblem = succeeded ? QString() : result;
     refresh();
 }
 
@@ -354,40 +299,41 @@ void MapTemplateManagerWidget::onDownloaded(const QString& downloadError) {
 
 // Enables what can be used, and says what is missing.
 void MapTemplateManagerWidget::updateState() {
+    const bool isInstalling = mTasks.isInstalling();
     for (QWidget* widget : std::initializer_list<QWidget*>{ &mUdkEdit, &mUdkButton, &mSelectionBox, &mMapList }) {
-        widget->setEnabled(!mIsInstalling);
+        widget->setEnabled(!isInstalling);
     }
-    mProgress.setVisible(mIsInstalling);
-    mCancelButton.setVisible(mIsInstalling);
+    mProgress.setVisible(isInstalling);
+    mCancelButton.setVisible(isInstalling);
 
     const bool isUdkValid = mUdkProblem.isEmpty();
-    const bool isIdle = !mIsInstalling && !mRepository.isUpdating();
+    const bool isIdle = !isInstalling && !mTasks.isUpdatingList();
     const QList<MapTemplate> selected = selectedMaps();
     QString problem;
     switch (selection()) {
-    case Selection::None:
+    case TemplateSet::None:
         mSelectionLabel.setText("Only the blank map, which UDK always has");
         break;
-    case Selection::UdkDefault:
+    case TemplateSet::UdkDefault:
         mSelectionLabel.setText("The lighting setups that come with UDK");
         problem = isUdkValid && selected.isEmpty() ? "UDK's own maps were not found in the UDK folder" : "";
         break;
-    case Selection::Recommended:
+    case TemplateSet::Recommended:
         mSelectionLabel.setText("The recommended maps of the repository");
-        problem = selected.isEmpty() && !mRepository.isUpdating() ? "The repository does not have any recommended maps yet" : "";
+        problem = selected.isEmpty() && !mTasks.isUpdatingList() ? "The repository does not have any recommended maps yet" : "";
         break;
-    case Selection::Custom:
+    case TemplateSet::Custom:
         mSelectionLabel.setText("The maps that are checked in the list");
         break;
     }
-    const bool canBeEmpty = selection() == Selection::None || selection() == Selection::Custom;
+    const bool canBeEmpty = selection() == TemplateSet::None || selection() == TemplateSet::Custom;
     mInstallButton.setEnabled(isUdkValid && isIdle && (canBeEmpty || !selected.isEmpty()));
     mRefreshButton.setEnabled(isIdle);
     mFolderButton.setEnabled(isUdkValid && QDir(UdkFolder(mUdkEdit.text()).mapsPath()).exists());
 
     QStringList status;
-    if (mIsInstalling) {
-        status.append("Downloading maps...");
+    if (isInstalling) {
+        status.append(mActivity);
     }
     else {
         for (const QString& line : { mInstallProblem, problem }) {
@@ -395,7 +341,7 @@ void MapTemplateManagerWidget::updateState() {
                 status.append(line);
             }
         }
-        if (mRepository.isUpdating()) {
+        if (mTasks.isUpdatingList()) {
             status.append("Checking for new maps...");
         }
         else if (!mRepositoryProblem.isEmpty()) {

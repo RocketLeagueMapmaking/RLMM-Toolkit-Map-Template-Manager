@@ -12,13 +12,13 @@
 #include <QWidget>
 
 #include "MapTemplates.hpp"
-#include "TemplateRepository.hpp"
+#include "TemplateTasks.hpp"
 
 // The content of the plugin's tab
 class MapTemplateManagerWidget : public QWidget {
     Q_OBJECT
 public:
-    explicit MapTemplateManagerWidget(QWidget* parent = nullptr);
+    explicit MapTemplateManagerWidget(TemplateTasks& tasks, QWidget* parent = nullptr);
 
     // Looks for what has changed outside of the plugin. Called every time that the tab is opened
     void refresh();
@@ -27,14 +27,6 @@ public:
     void updateRepositoryOnce();
 
 private:
-    // Which maps to install. The numbers are saved in the settings
-    enum class Selection {
-        None,           // UDK always has the blank map
-        UdkDefault,     // Those that come with UDK
-        Recommended,    // Those that are recommended in the repository
-        Custom          // Those that the user has checked
-    };
-
     QGroupBox* createUdkBox();
     QGroupBox* createTemplatesBox();
 
@@ -42,9 +34,9 @@ private:
     void updateUdkFolder();
 
     void updateRepository();
-    void onRepositoryUpdated(const QString& error);
+    void onListUpdated(const QString& error);
 
-    Selection selection() const;
+    TemplateSet selection() const;
     void onSelectionChanged();
     bool isSelected(const MapTemplate& map) const;
     QList<MapTemplate> selectedMaps() const;
@@ -52,10 +44,11 @@ private:
     void updateChecks();
     void onItemChanged(QTreeWidgetItem* item);
 
-    void onInstallClicked();
-    void onDownloaded(const QString& error);
+    void onInstallFinished(bool succeeded, const QString& result);
 
     void updateState();
+
+    TemplateTasks& mTasks;    // Other plugins can also install maps with it
 
     // UDK
     QString mSharedUdk;    // The toolkit's folder when it was last read or written
@@ -71,17 +64,15 @@ private:
     QList<MapTemplate> mMaps;       // In the order of the list
     QTreeWidget mMapList;
     QPushButton mInstallButton;
-    QProgressBar mProgress;         // Only visible while maps are downloaded, like the button behind it
+    QProgressBar mProgress;         // Only visible while maps are installed, like the button behind it
+    QString mActivity;              // For the status, also only then
     QPushButton mCancelButton;
     QPushButton mRefreshButton;
     QPushButton mFolderButton;
     QPushButton mWebsiteButton;
     QLabel mMapStatus;
     QString mInstallProblem;
-    QList<MapTemplate> mInstalling;
-    bool mIsInstalling = false;
 
-    TemplateRepository mRepository;
     bool mWasRepositoryUpdated = false;
     QString mRepositoryProblem;
 };
