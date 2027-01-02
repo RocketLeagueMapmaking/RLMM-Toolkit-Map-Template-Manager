@@ -8,11 +8,13 @@
 
 #include <optional>
 
-// The two files that tell UDK which maps its New Level window shows:
+// The files that tell UDK which maps its New Level window shows:
 //
 //   Engine/Content/MapTemplateIndex.upk                    a TemplateMapMetadata object for each map, named like its
 //                                                          file, which refers to a texture with its image
 //   Engine/Localization/INT/EditorMapTemplates.int         the titles
+//   UDKGame/Localization/INT/EditorMapTemplates.int        also the titles. UDK's documentation has them here for maps
+//                                                          that users add
 namespace TemplateIndex {
 
 struct Entry {

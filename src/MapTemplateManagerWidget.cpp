@@ -176,7 +176,7 @@ QGroupBox* MapTemplateManagerWidget::createTemplatesBox() {
 
     mInstallButton.setText("Install");
     mInstallButton.setIcon(toolkitIcon("action/download"));
-    mInstallButton.setToolTip("Show exactly the checked maps in UDK's New Level window. UDK must be closed");
+    mInstallButton.setToolTip("Install or update the checked maps, and show exactly these in UDK's New Level window. UDK must be closed");
     mInstallButton.setDefault(true);
     connect(&mInstallButton, &QPushButton::clicked, this, &MapTemplateManagerWidget::onInstallClicked);
     mCancelButton.setText("Cancel");
@@ -279,9 +279,14 @@ void MapTemplateManagerWidget::updateMaps() {
         if (isUdkValid) {
             const bool isShown = shown.contains(map.name, Qt::CaseInsensitive);
             item->setText(StateColumn, isShown ? "Installed" : "Not installed");
-            if (isShown && map.isInRepository() && udk.state(map) != UdkFolder::MapState::Installed) {
+            const UdkFolder::MapState state = isShown && map.isInRepository() ? udk.state(map) : UdkFolder::MapState::Installed;
+            if (state == UdkFolder::MapState::Outdated) {
+                item->setText(StateColumn, "Update available");
+                item->setToolTip(StateColumn, "UDK has version " + udk.installedVersion(map.name) + ". Install updates it");
+            }
+            else if (state != UdkFolder::MapState::Installed) {
                 item->setText(StateColumn, "Different version");
-                item->setToolTip(StateColumn, "The repository has another version of this map, or it was edited in UDK. Install replaces it");
+                item->setToolTip(StateColumn, "UDK's copy of this map is not from the repository, or it was edited. Install replaces it");
             }
         }
         mMapList.addTopLevelItem(item);
@@ -326,7 +331,7 @@ void MapTemplateManagerWidget::onDownloaded(const QString& downloadError) {
     QString backup;
     if (error.isEmpty()) {
         UdkFolder udk(mUdkEdit.text());
-        error = selection() == Selection::UdkDefault ? udk.restoreDefault() : udk.install(mInstalling);
+        error = udk.install(mInstalling);
         backup = udk.backupPath();
     }
     mInstallResult = !error.isEmpty() ? error

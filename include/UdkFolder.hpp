@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QJsonObject>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -20,7 +21,8 @@ public:
     enum class MapState {
         NotInstalled,
         Installed,
-        Different    // UDK has another version of the map, or it was edited there
+        Outdated,    // The plugin has installed another version
+        Different    // The map is not from the plugin, or it was edited since
     };
 
     explicit UdkFolder(const QString& path);
@@ -43,37 +45,38 @@ public:
     // Only for maps of the repository. Whether the New Level window shows a map is not considered
     MapState state(const MapTemplate& map) const;
 
-    // These decide what the New Level window shows, and return what went wrong, or an empty string. Maps of the
-    // repository have to be downloaded, and the others have to be in the folder. Maps that an earlier call has
-    // installed are deleted if they are not needed anymore, unless they were edited.
+    // Empty if the map is not from the plugin
+    QString installedVersion(const QString& name) const;
+
+    // Installs or updates the maps, and generates the files of TemplateIndex, so that the New Level window shows
+    // exactly these maps. Returns what went wrong, or an empty string. Maps of the repository have to be downloaded,
+    // and the others have to be in the folder. Maps that an earlier call has installed are deleted if they are not
+    // needed anymore, unless they were edited or come with UDK.
     //
     // Files that are not from the plugin are copied to a new folder before they change, which backupPath() returns
     // afterwards. It is empty if there was nothing to copy.
     QString install(const QList<MapTemplate>& maps);
-    QString restoreDefault();
     QString backupPath() const { return mBackup; }
 
 private:
-    // Content of the two files of TemplateIndex
+    // What the files of TemplateIndex have
     struct Index {
         QByteArray package;
-        QByteArray titles;
+        QMap<QString, QString> titles;    // By name, in lower case
     };
 
     QString mapPath(const QString& name) const;
     Index readIndex(const QString& root) const;
     QStringList backups() const;
-    Index findDefaultIndex() const;
 
-    QString replace(const QList<MapTemplate>& maps, const Index& index);
     QString removeUnused(const QList<MapTemplate>& maps);
     bool isOwn(const QString& path) const;
-    void record(const QString& path, const QByteArray& hash);
+    void record(const QString& path, const QByteArray& hash, const QString& version);
     QByteArray recordedHash(const QString& path) const;
     bool saveRecord() const;
     bool backUp(const QString& path);
 
     QDir mDir;
     QString mBackup;
-    QJsonObject mRecord;    // By path in UDK: the hash, size and date of files that the plugin has installed
+    QJsonObject mRecord;    // By path in UDK: the hash, version, size and date of files that the plugin has installed
 };

@@ -17,7 +17,8 @@ const char* const CONTENT = "Engine/Content";
 const char* const GAME = "UDKGame";
 const char* const MAPS = "Engine/Content/Maps/Templates";
 const char* const PACKAGE = "Engine/Content/MapTemplateIndex.upk";
-const char* const TITLES = "Engine/Localization/INT/EditorMapTemplates.int";
+const char* const TITLES = "Engine/Localization/INT/EditorMapTemplates.int";            // For UDK's own maps
+const char* const GAME_TITLES = "UDKGame/Localization/INT/EditorMapTemplates.int";    // For those that users add
 const char* const BACKUPS = "Development/MapTemplateManager/Backup";
 const char* const RECORD = "Development/MapTemplateManager/installed.json";
 const char* const INSTALLER_BACKUP = "Development/UdkInstallerBackup";    // Of the UDK Installer plugin
@@ -43,13 +44,6 @@ bool writeFile(const QString& path, const QByteArray& content) {
 
 QString couldNot(const QString& what, const QString& path) {
     return QString("Could not %1 %2").arg(what, QDir::toNativeSeparators(path));
-}
-
-// Whether the New Level window shows exactly UDK's own maps with this package.
-bool isDefaultPackage(const QByteArray& content) {
-    const auto entries = TemplateIndex::readPackage(content);
-    return entries && entries->size() == DEFAULT_TITLES.size()
-        && std::all_of(entries->begin(), entries->end(), [](const TemplateIndex::Entry& entry) { return UdkFolder::isDefault(entry.name); });
 }
 
 }
@@ -89,7 +83,9 @@ QString UdkFolder::mapPath(const QString& name) const {
 // The root is a folder with the same structure as UDK: UDK itself, or a backup.
 UdkFolder::Index UdkFolder::readIndex(const QString& root) const {
     const QDir folder(root);
-    return { readFile(folder.filePath(PACKAGE)), readFile(folder.filePath(TITLES)) };
+    Index index{ readFile(folder.filePath(PACKAGE)), TemplateIndex::readTitles(readFile(folder.filePath(GAME_TITLES))) };
+    index.titles.insert(TemplateIndex::readTitles(readFile(folder.filePath(TITLES))));
+    return index;
 }
 
 // The latest one first.
@@ -121,11 +117,10 @@ QList<MapTemplate> UdkFolder::maps() const {
             break;
         }
         const Index index = readIndex(root);
-        const QMap<QString, QString> titles = TemplateIndex::readTitles(index.titles);
         const auto entries = TemplateIndex::readPackage(index.package).value_or(QList<TemplateIndex::Entry>());
         for (MapTemplate& map : maps) {
             if (map.title.isEmpty()) {
-                map.title = titles.value(map.name.toLower());
+                map.title = index.titles.value(map.name.toLower());
             }
             for (const TemplateIndex::Entry& entry : entries) {
                 if (map.image.isNull() && entry.name.compare(map.name, Qt::CaseInsensitive) == 0) {
@@ -159,57 +154,36 @@ UdkFolder::MapState UdkFolder::state(const MapTemplate& map) const {
     // Maps can be large, so only read them if there is no other way to tell
     const QByteArray hash = isOwn(path) ? recordedHash(path)
         : file.size() == map.size ? MapTemplates::gitHash(readFile(file.filePath())) : QByteArray();
-    return hash == map.hash ? MapState::Installed : MapState::Different;
+    return hash == map.hash ? MapState::Installed : isOwn(path) ? MapState::Outdated : MapState::Different;
+}
+
+QString UdkFolder::installedVersion(const QString& name) const {
+    const QString path = mapPath(name);
+    return isOwn(path) ? mRecord.value(path).toObject().value("version").toString() : QString();
 }
 
 // ---------- installing ----------
 
 QString UdkFolder::install(const QList<MapTemplate>& maps) {
+    mBackup.clear();
+
     QList<TemplateIndex::Entry> entries;
     QMap<QString, QString> titles;
     for (const MapTemplate& map : maps) {
         entries.append({ map.name, map.image });
         titles.insert(map.name, map.title);
     }
-    return replace(maps, { TemplateIndex::writePackage(entries), TemplateIndex::writeTitles(titles) });
-}
-
-QString UdkFolder::restoreDefault() {
-    QList<MapTemplate> defaults = maps();
-    defaults.removeIf([](const MapTemplate& map) { return !isDefault(map.name); });
-    if (defaults.isEmpty()) {
-        return "UDK's own maps are missing in " + QDir::toNativeSeparators(mapsPath());
-    }
-    for (MapTemplate& map : defaults) {
-        map.title = DEFAULT_TITLES.value(map.name.toLower());
-    }
-    const Index index = findDefaultIndex();
-    // Without UDK's own list, such as after UDK_RL_Setup, create one. It has no images if no backup has them
-    return index.package.isEmpty() ? install(defaults) : replace(defaults, index);
-}
-
-// The files as they came with UDK, or empty ones.
-UdkFolder::Index UdkFolder::findDefaultIndex() const {
-    QStringList roots = backups();
-    if (!isOwn(PACKAGE)) {
-        roots.prepend(mDir.path());
-    }
-    for (const QString& root : roots) {
-        const Index index = readIndex(root);
-        if (!index.titles.isEmpty() && isDefaultPackage(index.package)) {
-            return index;
-        }
-    }
-    return {};
-}
-
-QString UdkFolder::replace(const QList<MapTemplate>& maps, const Index& index) {
-    mBackup.clear();
+    const QByteArray titlesFile = TemplateIndex::writeTitles(titles);
+    const std::pair<const char*, QByteArray> generated[] = {
+        { PACKAGE, TemplateIndex::writePackage(entries) }, { TITLES, titlesFile }, { GAME_TITLES, titlesFile },
+    };
 
     // Find out first whether everything can work, so that UDK is not left with half of the changes
-    QMap<QString, QByteArray> files;    // By path in UDK
+    QMap<QString, QByteArray> files;       // By path in UDK
+    QMap<QString, QString> versions;
     for (const MapTemplate& map : maps) {
         const QString path = mapPath(map.name);
+        versions.insert(path, map.version);
         if (!map.isInRepository()) {
             if (!mDir.exists(path)) {
                 return "Not found: " + QDir::toNativeSeparators(mDir.filePath(path));
@@ -221,8 +195,8 @@ QString UdkFolder::replace(const QList<MapTemplate>& maps, const Index& index) {
                 return couldNot("read", MapTemplates::mapPath(map.name));
             }
         }
-        else if (!isOwn(path)) {
-            record(path, map.hash);    // The same file from elsewhere
+        else {
+            record(path, map.hash, map.version);    // It may be from elsewhere, or only the version has changed
         }
     }
     if (QFile package(mDir.filePath(PACKAGE)); package.exists() && !package.open(QIODevice::ReadWrite)) {
@@ -240,11 +214,10 @@ QString UdkFolder::replace(const QList<MapTemplate>& maps, const Index& index) {
             error = couldNot("write", path) + ". Verify that UDK is closed";
         }
         else {
-            record(file.key(), MapTemplates::gitHash(*file));
+            record(file.key(), MapTemplates::gitHash(*file), versions.value(file.key()));
         }
     }
-    const std::pair<const char*, QByteArray> indexFiles[] = { { PACKAGE, index.package }, { TITLES, index.titles } };
-    for (const auto& [name, content] : indexFiles) {
+    for (const auto& [name, content] : generated) {
         if (!error.isEmpty()) {
             break;
         }
@@ -259,7 +232,7 @@ QString UdkFolder::replace(const QList<MapTemplate>& maps, const Index& index) {
             error = couldNot("write", path) + ". Verify that UDK is closed";
         }
         else {
-            record(name, MapTemplates::gitHash(content));
+            record(name, MapTemplates::gitHash(content), {});
         }
     }
     if (error.isEmpty()) {
@@ -273,7 +246,7 @@ QString UdkFolder::replace(const QList<MapTemplate>& maps, const Index& index) {
 
 QString UdkFolder::removeUnused(const QList<MapTemplate>& maps) {
     for (const QString& path : mRecord.keys()) {
-        const bool isUsed = path == PACKAGE || path == TITLES || std::any_of(maps.begin(), maps.end(), [this, &path](const MapTemplate& map) {
+        const bool isUsed = !path.startsWith(MAPS) || isDefault(QFileInfo(path).completeBaseName()) || std::any_of(maps.begin(), maps.end(), [this, &path](const MapTemplate& map) {
             return path.compare(mapPath(map.name), Qt::CaseInsensitive) == 0;
             });
         if (isUsed) {
@@ -298,10 +271,11 @@ bool UdkFolder::isOwn(const QString& path) const {
         && entry.value("modified").toInteger() == file.lastModified().toMSecsSinceEpoch();
 }
 
-void UdkFolder::record(const QString& path, const QByteArray& hash) {
+void UdkFolder::record(const QString& path, const QByteArray& hash, const QString& version) {
     const QFileInfo file(mDir.filePath(path));
     mRecord.insert(path, QJsonObject{
         { "hash", QString::fromLatin1(hash) },
+        { "version", version },
         { "size", file.size() },
         { "modified", file.lastModified().toMSecsSinceEpoch() },
         });

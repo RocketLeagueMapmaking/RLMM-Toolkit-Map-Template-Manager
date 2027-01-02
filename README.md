@@ -23,22 +23,28 @@ A plugin for [RLMM Toolkit](https://github.com/RocketLeagueMapmaking/RLMM-Toolki
 |---|---|
 | Not installed | The New Level window does not show the map |
 | Installed | The New Level window shows the map, and it is the current version |
-| Different version | The repository has another version, or the map was edited in UDK. **Install** replaces it |
+| Update available | The repository has a newer version than the one that the plugin has installed. **Install** updates it |
+| Different version | UDK's copy is not from the repository, such as a map that came with UDK, or it was edited. **Install** replaces it |
 
 Maps that you have added to `Engine\Content\Maps\Templates` yourself are also in the list, as **In your UDK folder**.
 
 ### Changes to UDK
 
-- Maps of the repository are copied to `Engine\Content\Maps\Templates`. They are deleted when they are not selected anymore,
-  unless you have edited them.
-- UDK's own maps and yours always stay in this folder, also if the New Level window does not show them. UDK opens
-  `Template_MidDay.umap` when it starts.
-- `Engine\Content\MapTemplateIndex.upk`, which has the names and images of the maps, and
-  `Engine\Localization\INT\EditorMapTemplates.int`, which has their titles, are created again.
+Each **Install** generates these files again:
+
+| File | Content |
+|---|---|
+| `Engine\Content\MapTemplateIndex.upk` | The names and images of the maps |
+| `Engine\Localization\INT\EditorMapTemplates.int` | Their titles |
+| `UDKGame\Localization\INT\EditorMapTemplates.int` | The same as the other one |
+
+- Maps of the repository are copied to `Engine\Content\Maps\Templates`, as `.umap` files. They are deleted when they are not
+  selected anymore, unless you have edited them.
+- The maps that come with UDK always stay in this folder, also if the New Level window does not show them, because UDK opens
+  `Template_MidDay.umap` when it starts. Your own maps stay there as well.
+- `Engine\Content\MapTemplates.upk` is not changed. It comes with UDK, and has the sky and the floor of UDK's own maps.
 - Before the plugin replaces files that are not its own, it copies them to a new folder in
-  `Development\MapTemplateManager\Backup`. **UDK Default** restores the original files from there, or from the backup of the UDK
-  Installer. If there is no backup, because UDK_RL_Setup has replaced them, for example, it creates a list of UDK's maps without
-  images.
+  `Development\MapTemplateManager\Backup`.
 
 ### Adding maps
 
