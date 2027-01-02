@@ -8,13 +8,15 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 
-#include <algorithm>
-
 namespace {
 
 QJsonObject readList() {
     QFile file(MapTemplates::listPath());
-    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const QJsonObject list = QJsonDocument::fromJson(file.readAll()).object();
+    return list.value("format").toInt() == MapTemplates::LIST_FORMAT ? list : QJsonObject();
 }
 
 }
@@ -43,6 +45,8 @@ QList<MapTemplate> MapTemplates::load() {
         map.name = entry.value("name").toString();
         map.title = entry.value("title").toString();
         map.description = entry.value("description").toString();
+        map.author = entry.value("author").toString();
+        map.version = entry.value("version").toString();
         map.isRecommended = entry.value("recommended").toBool();
         map.image = QImage(imagePath(map.name));
         map.url = QUrl(entry.value("url").toString());
@@ -50,9 +54,6 @@ QList<MapTemplate> MapTemplates::load() {
         map.size = entry.value("size").toInteger();
         maps.append(map);
     }
-    std::sort(maps.begin(), maps.end(), [](const MapTemplate& a, const MapTemplate& b) {
-        return a.isRecommended != b.isRecommended ? a.isRecommended : a.title.compare(b.title, Qt::CaseInsensitive) < 0;
-        });
     return maps;
 }
 

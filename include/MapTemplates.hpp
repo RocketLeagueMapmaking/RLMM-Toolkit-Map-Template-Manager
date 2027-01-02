@@ -11,6 +11,8 @@ struct MapTemplate {
     QString name;           // Of the file without its extension, which is also its name in UDK
     QString title;          // What the New Level window shows
     QString description;
+    QString author;
+    QString version;
     bool isRecommended = false;
     QImage image;           // Can be null
 
@@ -35,11 +37,14 @@ QString listPath();
 QString mapPath(const QString& name);
 QString imagePath(const QString& name);
 
-// The recommended maps first, then by title
+// In the order of the repository's templates.json
 QList<MapTemplate> load();
 
-// The commit of the list, or an empty string
+// The commit of the list. Empty if there is no list, or if another version of the plugin has saved it differently
 QString commit();
+
+// Number of the list's format, to be raised with each change of it
+constexpr int LIST_FORMAT = 2;
 
 // Whether UDK accepts it as the name of an object, which spaces, for example, prevent
 bool isValidName(const QString& name);

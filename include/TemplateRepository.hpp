@@ -49,7 +49,8 @@ private:
 
     void get(const QUrl& url, const QByteArray& accept, const std::function<void(const QByteArray&)>& succeeded);
     void readFileList(const QByteArray& json);
-    void readDetails(const QByteArray& json);
+    void readTemplates(const QByteArray& json);
+    QUrl urlOf(const QString& path) const;
     void downloadNextImage();
     QString save() const;
     void finishUpdate(const QString& error);
@@ -60,7 +61,8 @@ private:
     QNetworkAccessManager mNetwork;
     bool mIsUpdating = false;
     QString mCommit;                     // Empty if the repository is
-    QMap<QString, QJsonObject> mMaps;    // By name, as they are saved
+    QMap<QString, QJsonObject> mFiles;   // By path, as GitHub describes them
+    QList<QJsonObject> mMaps;            // As they are saved
     QList<Image> mRemainingImages;
     QMap<QString, QByteArray> mImages;   // By the name of their map
 

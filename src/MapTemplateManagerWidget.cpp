@@ -25,7 +25,7 @@ namespace {
 // What is logged with this is in the toolkit's log (File > View Log)
 Q_LOGGING_CATEGORY(pluginLog, PluginManifest::ID)
 
-enum Column { TitleColumn, DescriptionColumn, SourceColumn, StateColumn };
+enum Column { TitleColumn, DescriptionColumn, AuthorColumn, VersionColumn, StateColumn };
 
 const int ICON_SIZE = 48;
 
@@ -38,8 +38,9 @@ QSettings settings() {
     return QSettings("RLMM", PluginManifest::ID);
 }
 
-QString sourceOf(const MapTemplate& map) {
-    return map.isInRepository() ? "Repository" : UdkFolder::isDefault(map.name) ? "UDK" : "Your UDK folder";
+// Maps that are only in the UDK folder have no description
+QString descriptionOf(const MapTemplate& map) {
+    return map.isInRepository() ? map.description : UdkFolder::isDefault(map.name) ? "Comes with UDK" : "In your UDK folder";
 }
 
 QString titlesOf(const QList<MapTemplate>& maps) {
@@ -165,7 +166,7 @@ QGroupBox* MapTemplateManagerWidget::createTemplatesBox() {
     row->addWidget(&mSelectionBox);
     row->addWidget(&mSelectionLabel, 1);
 
-    mMapList.setHeaderLabels({ "Map", "Description", "Source", "Status" });
+    mMapList.setHeaderLabels({ "Map", "Description", "Author", "Version", "Status" });
     mMapList.setRootIsDecorated(false);
     mMapList.setIconSize({ ICON_SIZE, ICON_SIZE });
     mMapList.header()->setStretchLastSection(false);
@@ -271,9 +272,9 @@ void MapTemplateManagerWidget::updateMaps() {
     const QSignalBlocker blocker(mMapList);
     mMapList.clear();
     for (const MapTemplate& map : mMaps) {
-        auto* item = new QTreeWidgetItem({ map.title, map.description, sourceOf(map) });
+        auto* item = new QTreeWidgetItem({ map.title, descriptionOf(map), map.author, map.version });
         item->setToolTip(TitleColumn, map.name);
-        item->setToolTip(DescriptionColumn, map.description);
+        item->setToolTip(DescriptionColumn, descriptionOf(map));
         item->setIcon(TitleColumn, map.image.isNull() ? toolkitIcon("navigation/map") : QIcon(QPixmap::fromImage(map.image)));
         if (isUdkValid) {
             const bool isShown = shown.contains(map.name, Qt::CaseInsensitive);

@@ -25,7 +25,7 @@ A plugin for [RLMM Toolkit](https://github.com/RocketLeagueMapmaking/RLMM-Toolki
 | Installed | The New Level window shows the map, and it is the current version |
 | Different version | The repository has another version, or the map was edited in UDK. **Install** replaces it |
 
-Maps that you have added to `Engine\Content\Maps\Templates` yourself are also in the list, as **Your UDK folder**.
+Maps that you have added to `Engine\Content\Maps\Templates` yourself are also in the list, as **In your UDK folder**.
 
 ### Changes to UDK
 
@@ -45,30 +45,42 @@ Maps that you have added to `Engine\Content\Maps\Templates` yourself are also in
 The available maps are in the [UDK-Map-Templates](https://github.com/RocketLeagueMapmaking/UDK-Map-Templates) repository. The
 plugin checks it for changes when the tab is first opened, and when **Refresh** is clicked, so it does not need a new release.
 
-- Push a `.umap` file, in any folder. Its name can only have letters, digits, `_` and `-`, and
-  must not be the name of one of UDK's own maps.
-- Optional: a `.png` file with the same name in the same folder, such as `Template_Soccar.png`. It is the picture of the map in
-  the plugin and in UDK, which is cut to a square of 256 x 256 pixels.
-- Optional: the entry of the map in `templates.json`, in the main folder of the repository:
+`templates.json`, in the main folder of the repository, has an entry for each row of the plugin's list, in the same order:
 
-  ```json
-  {
-      "Template_Soccar": {
-          "title": "Soccar",
-          "description": "A standard arena with goals, boost and spawns",
-          "recommended": true
-      }
-  }
-  ```
+```json
+{
+    "templates": [
+        {
+            "file": "Template_Soccar.udk",
+            "thumbnail": "thumbnails/Template_Soccar.png",
+            "title": "Soccar",
+            "description": "A plain standard arena with goals, boost pads, spawns and collision",
+            "author": "Rocket League Mapmaking",
+            "version": "1.0.0",
+            "recommended": true
+        }
+    ]
+}
+```
 
-  Without a title, the plugin takes it from the name of the file. Without `recommended`, the map is not recommended.
+| Entry | Meaning |
+|---|---|
+| `file` | The map, a `.udk` or `.umap` file. Its name can only have letters, digits, `_` and `-`, and is also its name in UDK, so do not change it later |
+| `thumbnail` | A `.png` file. It is cut to a square of 256 x 256 pixels for UDK |
+| `title` | Its name in the plugin and in UDK's New Level window |
+| `description`, `author` | Only for the plugin |
+| `version` | To be raised when the map changes. The plugin notices any change of the file, and shows this number for it |
+| `recommended` | Whether the **Recommended** option installs it |
+
+The paths of both files start at the main folder of the repository. Maps without an entry are not in the list. If an entry has a
+mistake, the toolkit's log says what it is.
 
 Do not use Git LFS for the maps. GitHub accepts files of up to 100 MB without it.
 
 ## Code
 
 - `src/MapTemplateManagerWidget.cpp`: the tab.
-- `src/TemplateRepository.cpp`: downloads from GitHub.
+- `src/TemplateRepository.cpp`: reads `templates.json`, and downloads from GitHub.
 - `src/MapTemplates.cpp`: the maps in the repository, as of the last download.
 - `src/TemplateIndex.cpp`: reads and writes UDK's list of map templates, `MapTemplateIndex.upk` and `EditorMapTemplates.int`.
 - `src/Dxt1.cpp`: compresses the images in it.

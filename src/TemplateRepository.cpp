@@ -11,12 +11,12 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QStringList>
 
 #include <algorithm>
 
 #include "MapTemplates.hpp"
 #include "PluginManifest.hpp"
-#include "UdkFolder.hpp"
 
 const QUrl TemplateRepository::WEBSITE("https://github.com/RocketLeagueMapmaking/UDK-Map-Templates");
 
@@ -27,7 +27,8 @@ Q_LOGGING_CATEGORY(pluginLog, PluginManifest::ID)
 const QString API = "https://api.github.com/repos/RocketLeagueMapmaking/UDK-Map-Templates";
 const QString FILES = "https://raw.githubusercontent.com/RocketLeagueMapmaking/UDK-Map-Templates";
 
-const char* const DETAILS_FILE = "templates.json";    // In the repository, with the titles of the maps and so on
+const char* const LIST_FILE = "templates.json";    // In the repository
+const QStringList MAP_EXTENSIONS = { "udk", "umap" };    // The same format
 const int TIMEOUT_MS = 30000;
 const int EMPTY_REPOSITORY = 409;    // GitHub's answer if there is no commit
 const QByteArray PACKAGE_TAG = QByteArray::fromHex("c1832a9e");    // What all maps start with
@@ -76,6 +77,7 @@ void TemplateRepository::update() {
     }
     mIsUpdating = true;
     mCommit.clear();
+    mFiles.clear();
     mMaps.clear();
     mRemainingImages.clear();
     mImages.clear();
@@ -96,87 +98,84 @@ void TemplateRepository::update() {
         });
 }
 
-// Maps can be in any folder of the repository. Their images are next to them and have the same name.
 void TemplateRepository::readFileList(const QByteArray& json) {
     const QJsonObject root = QJsonDocument::fromJson(json).object();
     if (!root.value("tree").isArray()) {
         finishUpdate("GitHub's answer is invalid");
         return;
     }
-    QMap<QString, QJsonObject> files;    // By path
     for (const QJsonValue& value : root.value("tree").toArray()) {
         const QJsonObject entry = value.toObject();
         if (entry.value("type").toString() == "blob") {
-            files.insert(entry.value("path").toString(), entry);
+            mFiles.insert(entry.value("path").toString(), entry);
         }
     }
+    if (!mFiles.contains(LIST_FILE)) {
+        finishUpdate(QString("The repository does not have a %1").arg(LIST_FILE));
+        return;
+    }
+    get(urlOf(LIST_FILE), "*/*", [this](const QByteArray& content) { readTemplates(content); });
+}
 
-    const auto urlOf = [this](const QString& path) {
-        return QUrl::fromEncoded((FILES + "/" + mCommit + "/").toLatin1() + QUrl::toPercentEncoding(path, "/"));
-    };
+// A mistake in an entry only affects this entry. The log says what it is.
+void TemplateRepository::readTemplates(const QByteArray& json) {
+    QJsonParseError error;
+    const QJsonObject root = QJsonDocument::fromJson(json, &error).object();
+    if (error.error != QJsonParseError::NoError) {
+        finishUpdate(QString("%1 is invalid at byte %2: %3").arg(LIST_FILE).arg(error.offset).arg(error.errorString()));
+        return;
+    }
+    if (!root.value("templates").isArray()) {
+        finishUpdate(QString("%1 does not have a list of templates").arg(LIST_FILE));
+        return;
+    }
+
     QSet<QString> names;
-    for (auto file = files.begin(); file != files.end(); ++file) {
-        const QFileInfo path(file.key());
-        const QString name = path.completeBaseName();
-        if (path.suffix().compare("umap", Qt::CaseInsensitive) != 0) {
-            continue;
-        }
-        if (!MapTemplates::isValidName(name)) {
-            qCWarning(pluginLog).noquote() << "Skipped a map, because its name can only have letters, digits, _ and -:" << file.key();
-            continue;
-        }
-        if (UdkFolder::isDefault(name)) {
-            qCWarning(pluginLog).noquote() << "Skipped a map, because UDK has its own map with this name:" << file.key();
-            continue;
-        }
-        if (names.contains(name.toLower())) {
-            qCWarning(pluginLog).noquote() << "Skipped a second map with the same name:" << file.key();
+    for (const QJsonValue& value : root.value("templates").toArray()) {
+        const QJsonObject entry = value.toObject();
+        const auto text = [&entry](const char* key) { return entry.value(QLatin1String(key)).toString().simplified(); };
+        const QString path = text("file");
+        const QFileInfo file(path);
+        const QString name = file.completeBaseName();
+        const QString problem = !mFiles.contains(path) ? "there is no such file"
+            : !MAP_EXTENSIONS.contains(file.suffix(), Qt::CaseInsensitive) ? "it is not a .udk or .umap file"
+            : !MapTemplates::isValidName(name) ? "its name can only have letters, digits, _ and -"
+            : names.contains(name.toLower()) ? "there is another map with this name" : "";
+        if (!problem.isEmpty()) {
+            qCWarning(pluginLog).noquote() << "Skipped" << path << "in" << LIST_FILE << "because" << problem;
             continue;
         }
         names.insert(name.toLower());
-        mMaps.insert(name, QJsonObject{
+        for (const char* const key : { "title", "description", "author", "version", "thumbnail" }) {
+            if (text(key).isEmpty()) {
+                qCWarning(pluginLog).noquote() << path << "has no" << key << "in" << LIST_FILE;
+            }
+        }
+
+        mMaps.append({
             { "name", name },
-            { "title", MapTemplates::titleFrom(name) },
-            { "url", QString::fromLatin1(urlOf(file.key()).toEncoded()) },
-            { "hash", file->value("sha") },
-            { "size", file->value("size") },
+            { "title", text("title").isEmpty() ? MapTemplates::titleFrom(name) : text("title") },
+            { "description", text("description") },
+            { "author", text("author") },
+            { "version", text("version") },
+            { "recommended", entry.value("recommended").toBool() },
+            { "url", QString::fromLatin1(urlOf(path).toEncoded()) },
+            { "hash", mFiles.value(path).value("sha") },
+            { "size", mFiles.value(path).value("size") },
             });
-        const QString image = file.key().chopped(path.suffix().size()) + "png";
-        if (files.contains(image)) {
-            mRemainingImages.append({ name, urlOf(image), files.value(image).value("sha").toString().toLatin1() });
+        const QString thumbnail = text("thumbnail");
+        if (mFiles.contains(thumbnail)) {
+            mRemainingImages.append({ name, urlOf(thumbnail), mFiles.value(thumbnail).value("sha").toString().toLatin1() });
         }
-    }
-
-    if (files.contains(DETAILS_FILE)) {
-        get(urlOf(DETAILS_FILE), "*/*", [this](const QByteArray& details) { readDetails(details); });
-    }
-    else {
-        downloadNextImage();
-    }
-}
-
-void TemplateRepository::readDetails(const QByteArray& json) {
-    QJsonParseError error;
-    const QJsonObject details = QJsonDocument::fromJson(json, &error).object();
-    if (error.error != QJsonParseError::NoError) {
-        finishUpdate(QString("%1 is invalid at byte %2: %3").arg(DETAILS_FILE).arg(error.offset).arg(error.errorString()));
-        return;
-    }
-    for (auto entry = details.begin(); entry != details.end(); ++entry) {
-        if (!mMaps.contains(entry.key())) {
-            qCWarning(pluginLog).noquote() << DETAILS_FILE << "has an entry without a map:" << entry.key();
-            continue;
+        else if (!thumbnail.isEmpty()) {
+            qCWarning(pluginLog).noquote() << "The thumbnail of" << path << "does not exist:" << thumbnail;
         }
-        QJsonObject& map = mMaps[entry.key()];
-        const QJsonObject values = entry.value().toObject();
-        const QString title = values.value("title").toString().simplified();
-        if (!title.isEmpty()) {
-            map.insert("title", title);
-        }
-        map.insert("description", values.value("description").toString().simplified());
-        map.insert("recommended", values.value("recommended").toBool());
     }
     downloadNextImage();
+}
+
+QUrl TemplateRepository::urlOf(const QString& path) const {
+    return QUrl::fromEncoded((FILES + "/" + mCommit + "/").toLatin1() + QUrl::toPercentEncoding(path, "/"));
 }
 
 void TemplateRepository::downloadNextImage() {
@@ -205,16 +204,18 @@ QString TemplateRepository::save() const {
         }
     }
     QJsonArray maps;
+    QSet<QString> names;
     for (const QJsonObject& map : mMaps) {
         maps.append(map);
+        names.insert(map.value("name").toString());
     }
     // Last, because the next update does nothing if this has the latest commit
-    const QJsonDocument list(QJsonObject{ { "commit", mCommit }, { "maps", maps } });
+    const QJsonDocument list(QJsonObject{ { "format", MapTemplates::LIST_FORMAT }, { "commit", mCommit }, { "maps", maps } });
     if (!writeFile(MapTemplates::listPath(), list.toJson())) {
         return "Could not write " + QDir::toNativeSeparators(MapTemplates::listPath());
     }
     clean(QFileInfo(MapTemplates::imagePath("x")).path(), QSet<QString>(mImages.keyBegin(), mImages.keyEnd()));
-    clean(QFileInfo(MapTemplates::mapPath("x")).path(), QSet<QString>(mMaps.keyBegin(), mMaps.keyEnd()));
+    clean(QFileInfo(MapTemplates::mapPath("x")).path(), names);
     qCInfo(pluginLog).noquote() << "Map templates in the repository:" << mMaps.size() << "as of commit" << mCommit.left(7);
     return {};
 }
