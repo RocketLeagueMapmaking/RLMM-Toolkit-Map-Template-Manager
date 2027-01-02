@@ -130,7 +130,7 @@ void MapTemplateManagerWidget::updateUdkFolder() {
 // ---------- repository ----------
 
 void MapTemplateManagerWidget::updateRepositoryOnce() {
-    if (!mWasRepositoryUpdated) {
+    if (!mTasks.isUpdatingList() && (!mWasRepositoryUpdated || !mRepositoryProblem.isEmpty())) {
         updateRepository();
     }
 }

@@ -3,6 +3,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include "MapTemplates.hpp"
 #include "TemplateRepository.hpp"
@@ -36,8 +37,10 @@ public:
     // finished() follows, maybe before this returns. UDK has to be valid, and nothing else may be installing
     void install(const QString& udk, const QList<MapTemplate>& maps);
 
-    // Updates the list first. Without an internet connection, this uses the last one
+    // These update the list first. Without an internet connection, they use the last one. Maps that are not available anymore are
+    // skipped, unless there is no other
     void installSet(const QString& udk, TemplateSet set);
+    void installCustom(const QString& udk, const QStringList& names);
 
     bool isInstalling() const { return mStage != Stage::Idle; }
     void cancel();
@@ -53,6 +56,7 @@ signals:
 private:
     enum class Stage { Idle, UpdatingList, Downloading };
 
+    void updateAndInstall(const QString& udk, TemplateSet set, const QStringList& names);
     void onListUpdated(const QString& error);
     void download(const QList<MapTemplate>& maps);
     void onDownloaded(const QString& error);
@@ -61,6 +65,7 @@ private:
     TemplateRepository mRepository;
     Stage mStage = Stage::Idle;
     QString mUdk;
-    TemplateSet mSet = TemplateSet::None;    // Only for installSet()
+    TemplateSet mSet = TemplateSet::None;    // What updateAndInstall() installs
+    QStringList mNames;                      // For Custom
     QList<MapTemplate> mMaps;
 };

@@ -116,7 +116,10 @@ const bool isSupported = QMetaObject::invokeMethod(mapTemplates, "installTemplat
 | Method | Purpose |
 |---|---|
 | `QStringList templateSetNames()` | What can be installed: **UDK Default** and **Recommended** |
+| `QVariantList availableTemplates(udk)` | All maps in the repository and in UDK. Each one is a `QVariantMap` with a `name`, `title` and `description`, and a list of `sets` that it belongs to |
+| `void updateTemplates()` | Checks the repository for new maps, unless that has already worked. The signal `templatesChanged()` follows if it works |
 | `QString installTemplates(udk, templateSet)` | Checks the repository for changes, downloads the maps that are missing, and installs them with backups, but without a prompt. Without an internet connection, this uses what is already downloaded. UDK must be closed |
+| `QString installCustomTemplates(udk, names)` | The same for single maps, by their `name` |
 | `void cancelTask()` | Cancels the download |
 
 The returned text is empty if the task has started. Otherwise, it contains the reason and can be displayed. `taskFinished`

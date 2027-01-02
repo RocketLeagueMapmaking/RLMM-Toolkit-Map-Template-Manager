@@ -39,6 +39,11 @@ QWidget* MapTemplateManager::start() {
         }
         });
     connect(mTasks.get(), &TemplateTasks::finished, this, &MapTemplateManager::finishTask);
+    connect(mTasks.get(), &TemplateTasks::listUpdated, this, [this](const QString& error) {
+        if (error.isEmpty()) {
+            emit templatesChanged();
+        }
+        });
     return mWidget.get();
 }
 
@@ -63,7 +68,50 @@ QStringList MapTemplateManager::templateSetNames() const {
     return names;
 }
 
+QVariantList MapTemplateManager::availableTemplates(const QString& udk) const {
+    QVariantList templates;
+    for (const MapTemplate& map : TemplateTasks::availableMaps(udk)) {
+        QStringList sets;
+        for (const TemplateSet set : SETS) {
+            if (TemplateTasks::isInSet(map, set)) {
+                sets.append(templateSetName(set));
+            }
+        }
+        templates.append(QVariantMap{ { "name", map.name }, { "title", map.title }, { "description", map.description }, { "sets", sets } });
+    }
+    return templates;
+}
+
+void MapTemplateManager::updateTemplates() {
+    if (mWidget) {
+        mWidget->updateRepositoryOnce();
+    }
+}
+
 QString MapTemplateManager::installTemplates(const QString& udk, const QString& templateSet) {
+    for (const TemplateSet set : SETS) {
+        if (templateSetName(set) == templateSet) {
+            return startTask(udk, [&]() { mTasks->installSet(udk, set); });
+        }
+    }
+    return "Unknown set of map templates: " + templateSet;
+}
+
+QString MapTemplateManager::installCustomTemplates(const QString& udk, const QStringList& names) {
+    if (names.isEmpty()) {
+        return "No map templates are selected";
+    }
+    return startTask(udk, [&]() { mTasks->installCustom(udk, names); });
+}
+
+void MapTemplateManager::cancelTask() {
+    if (mIsRunning) {
+        mTasks->cancel();
+    }
+}
+
+// Checks what all of them need.
+QString MapTemplateManager::startTask(const QString& udk, const std::function<void()>& start) {
     if (!mTasks) {
         return "Map Templates is not running";
     }
@@ -74,20 +122,9 @@ QString MapTemplateManager::installTemplates(const QString& udk, const QString& 
     if (!problem.isEmpty()) {
         return problem;
     }
-    for (const TemplateSet set : SETS) {
-        if (templateSetName(set) == templateSet) {
-            mIsRunning = true;
-            mTasks->installSet(udk, set);
-            return {};
-        }
-    }
-    return "Unknown set of map templates: " + templateSet;
-}
-
-void MapTemplateManager::cancelTask() {
-    if (mIsRunning) {
-        mTasks->cancel();
-    }
+    mIsRunning = true;
+    start();
+    return {};
 }
 
 void MapTemplateManager::finishTask(bool succeeded, const QString& result) {

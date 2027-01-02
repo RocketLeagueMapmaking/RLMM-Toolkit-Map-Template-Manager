@@ -23,7 +23,7 @@ public:
     // Looks for what has changed outside of the plugin. Called every time that the tab is opened
     void refresh();
 
-    // Looks for new maps in the repository, but only once. After that, users can click Refresh
+    // Looks for new maps in the repository, but only until it has worked. After that, users can click Refresh
     void updateRepositoryOnce();
 
 private:

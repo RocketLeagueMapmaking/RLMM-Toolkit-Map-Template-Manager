@@ -79,8 +79,17 @@ void TemplateTasks::install(const QString& udk, const QList<MapTemplate>& maps) 
 }
 
 void TemplateTasks::installSet(const QString& udk, TemplateSet set) {
+    updateAndInstall(udk, set, {});
+}
+
+void TemplateTasks::installCustom(const QString& udk, const QStringList& names) {
+    updateAndInstall(udk, TemplateSet::Custom, names);
+}
+
+void TemplateTasks::updateAndInstall(const QString& udk, TemplateSet set, const QStringList& names) {
     mUdk = udk;
     mSet = set;
+    mNames = names;
     mStage = Stage::UpdatingList;
     emit started();
     emit progressed(0, "Checking for new maps...");
@@ -102,7 +111,13 @@ void TemplateTasks::onListUpdated(const QString& error) {
         return;
     }
     QList<MapTemplate> maps = availableMaps(mUdk);
-    maps.removeIf([this](const MapTemplate& map) { return !isInSet(map, mSet); });
+    maps.removeIf([this](const MapTemplate& map) {
+        return mSet == TemplateSet::Custom ? mNames.removeIf([&map](const QString& name) { return name.compare(map.name, Qt::CaseInsensitive) == 0; }) == 0
+            : !isInSet(map, mSet);
+        });
+    if (!mNames.isEmpty()) {
+        qCWarning(pluginLog).noquote() << "Not available:" << mNames.join(", ");
+    }
     if (!maps.isEmpty()) {
         mStage = Stage::Downloading;
         download(maps);
@@ -112,6 +127,7 @@ void TemplateTasks::onListUpdated(const QString& error) {
     }
     else {
         finish(false, mSet == TemplateSet::UdkDefault ? "UDK's own maps were not found in the UDK folder"
+            : mSet == TemplateSet::Custom ? "None of the selected maps are available"
             : "The repository does not have any recommended maps yet");
     }
 }
